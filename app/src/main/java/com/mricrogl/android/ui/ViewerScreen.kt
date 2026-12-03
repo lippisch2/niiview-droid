@@ -518,37 +518,42 @@ private fun VoxelStrip(text: String) {    Surface(color = Color(0xAA000000)) {
 
 @Composable
 private fun ViewerToggles(state: ViewerState) {
-    Row(
+    Column(
         Modifier
             .fillMaxWidth()
             .background(Color(0xAA000000))
             .padding(horizontal = 8.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        MiniToggle(
-            label = "Crosshair",
-            selected = state.crosshairVisible.value,
-            onClick = { on ->
-                state.crosshairVisible.value = on
-                state.webViewRef.value?.setCrosshairVisible(on)
-            }
-        )
-        MiniToggle(
-            label = "ROI stats",
-            selected = state.roiMode.value,
-            onClick = { on ->
-                state.roiMode.value = on
-                if (!on) {
-                    state.roiStats.value = null
-                    state.webViewRef.value?.clearRoiStats()
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            MiniToggle(
+                label = "Crosshair",
+                selected = state.crosshairVisible.value,
+                onClick = { on ->
+                    state.crosshairVisible.value = on
+                    state.webViewRef.value?.setCrosshairVisible(on)
                 }
-                state.webViewRef.value?.setRoiMode(on)
-            }
-        )
+            )
+            MiniToggle(
+                label = "ROI stats",
+                selected = state.roiMode.value,
+                onClick = { on ->
+                    state.roiMode.value = on
+                    if (!on) {
+                        state.roiStats.value = null
+                        state.webViewRef.value?.clearRoiStats()
+                    }
+                    state.webViewRef.value?.setRoiMode(on)
+                }
+            )
+        }
         if (state.roiMode.value) {
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.width(IntrinsicSize.Max),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
