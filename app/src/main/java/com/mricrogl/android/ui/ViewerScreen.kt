@@ -49,7 +49,6 @@ class ViewerState {
     val sliceFraction = mutableFloatStateOf(0.5f)
     val crosshairVisible = mutableStateOf(true)
     val roiMode = mutableStateOf(false)
-    val roiShape = mutableStateOf("ellipse")
     val roiHistogram = mutableStateOf(false)
     val roiStats = mutableStateOf<RoiStats?>(null)
     val showingSample = mutableStateOf(false)
@@ -117,7 +116,6 @@ fun ViewerScreen(
                     TopBar(state, onOpenFolder, onOpenZip, onOpenNifti, onOpenNiftiFolder, onExport, onSeriesSelected)
                     VoxelStrip(state.voxelInfo.value)
                     ViewerToggles(state)
-                    RoiStatsPanel(state)
                     if (state.showingSample.value) {
                         TutorialHint(state)
                     }
@@ -125,6 +123,13 @@ fun ViewerScreen(
                         LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
                     }
                 }
+
+                RoiStatsPanel(
+                    state = state,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 10.dp, end = 10.dp)
+                )
 
                 BValueOverlay(
                     state = state,
@@ -518,64 +523,43 @@ private fun VoxelStrip(text: String) {    Surface(color = Color(0xAA000000)) {
 
 @Composable
 private fun ViewerToggles(state: ViewerState) {
-    Column(
+    Row(
         Modifier
             .fillMaxWidth()
             .background(Color(0xAA000000))
             .padding(horizontal = 8.dp, vertical = 3.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            MiniToggle(
-                label = "Crosshair",
-                selected = state.crosshairVisible.value,
-                onClick = { on ->
-                    state.crosshairVisible.value = on
-                    state.webViewRef.value?.setCrosshairVisible(on)
-                }
-            )
-            MiniToggle(
-                label = "ROI stats",
-                selected = state.roiMode.value,
-                onClick = { on ->
-                    state.roiMode.value = on
-                    if (!on) {
-                        state.roiStats.value = null
-                        state.webViewRef.value?.clearRoiStats()
-                    }
-                    state.webViewRef.value?.setRoiMode(on)
-                }
-            )
-        }
-        if (state.roiMode.value) {
-            Row(
-                Modifier.width(IntrinsicSize.Max),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                listOf("ellipse" to "Ellipse", "rectangle" to "Rect", "brush" to "Brush").forEach { (shape, label) ->
-                    MiniToggle(
-                        label = label,
-                        selected = state.roiShape.value == shape,
-                        onClick = {
-                            state.roiShape.value = shape
-                            state.webViewRef.value?.setRoiShape(shape)
-                        }
-                    )
-                }
-                MiniToggle(
-                    label = "Histogram",
-                    selected = state.roiHistogram.value,
-                    onClick = {
-                        state.roiHistogram.value = !state.roiHistogram.value
-                        state.webViewRef.value?.setRoiHistogram(state.roiHistogram.value)
-                    }
-                )
+        MiniToggle(
+            label = "Crosshair",
+            selected = state.crosshairVisible.value,
+            onClick = { on ->
+                state.crosshairVisible.value = on
+                state.webViewRef.value?.setCrosshairVisible(on)
             }
+        )
+        MiniToggle(
+            label = "ROI stats",
+            selected = state.roiMode.value,
+            onClick = { on ->
+                state.roiMode.value = on
+                if (!on) {
+                    state.roiStats.value = null
+                    state.webViewRef.value?.clearRoiStats()
+                }
+                state.webViewRef.value?.setRoiMode(on)
+            }
+        )
+        if (state.roiMode.value) {
+            MiniToggle(
+                label = "Histogram",
+                selected = state.roiHistogram.value,
+                onClick = {
+                    state.roiHistogram.value = !state.roiHistogram.value
+                    state.webViewRef.value?.setRoiHistogram(state.roiHistogram.value)
+                }
+            )
             Text(
                 "drag on a slice",
                 color = Color(0xFF90CAF9),
@@ -602,17 +586,17 @@ private fun MiniToggle(label: String, selected: Boolean, onClick: (Boolean) -> U
 }
 
 @Composable
-private fun RoiStatsPanel(state: ViewerState) {
+private fun RoiStatsPanel(state: ViewerState, modifier: Modifier = Modifier) {
     val stats = state.roiStats.value ?: return
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        modifier = modifier.then(Modifier.padding(horizontal = 6.dp, vertical = 3.dp)),
         color = Color(0xE6121212),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(6.dp),
         border = BorderStroke(1.dp, Color(0x5590CAF9))
     ) {
         Column(
-            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(verticalAlignment = Alignment.Top) {
                 Text(
@@ -623,7 +607,7 @@ private fun RoiStatsPanel(state: ViewerState) {
                     },
                     modifier = Modifier.weight(1f),
                     color = Color(0xFFE0E0E0),
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace
                 )
                 Text(
@@ -633,9 +617,9 @@ private fun RoiStatsPanel(state: ViewerState) {
                             state.roiStats.value = null
                             state.webViewRef.value?.clearRoiStats()
                         }
-                        .padding(start = 10.dp),
+                        .padding(start = 6.dp),
                     color = Color(0xFF90CAF9),
-                    fontSize = 14.sp
+                    fontSize = 12.sp
                 )
             }
             if (state.roiHistogram.value && stats.histogramBins != null && stats.histogramBinMin != null && stats.histogramBinMax != null) {
@@ -644,21 +628,23 @@ private fun RoiStatsPanel(state: ViewerState) {
                 val binMax = stats.histogramBinMax!!
                 val maxBin = bins.maxOrNull() ?: 0
                 Text(
-                    text = "Histogram (25 bins, ${fmtStat(binMin)} to ${fmtStat(binMax)}):",
+                    text = "Histogram (25 bins):",
                     color = Color(0xFF90CAF9),
-                    fontSize = 10.sp,
+                    fontSize = 9.sp,
                     fontFamily = FontFamily.Monospace
                 )
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom
+                ) {
                     bins.forEachIndexed { idx, count ->
-                        val barLen = if (maxBin > 0) (count * 20 / maxBin).coerceAtLeast(1) else 0
-                        val bar = "█".repeat(barLen)
-                        Column(
+                        val barLen = if (maxBin > 0) (count * 24 / maxBin).coerceAtLeast(1) else 0
+                        Box(
                             Modifier
                                 .width(4.dp)
                                 .height((barLen * 3).dp)
                                 .background(if (count > 0) Color(0xFF90CAF9) else Color(0x33FFFFFF))
-                        ) {}
+                        )
                     }
                 }
             }
