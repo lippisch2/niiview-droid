@@ -49,6 +49,8 @@ class ViewerState {
     val sliceFraction = mutableFloatStateOf(0.5f)
     val crosshairVisible = mutableStateOf(true)
     val roiMode = mutableStateOf(false)
+    val roiShape = mutableStateOf("ellipse")
+    val roiHistogram = mutableStateOf(false)
     val roiStats = mutableStateOf<RoiStats?>(null)
     val showingSample = mutableStateOf(false)
 
@@ -77,6 +79,9 @@ data class RoiStats(
     val p10: Double,
     val p75: Double,
     val p90: Double,
+    val histogramBins: List<Int>? = null,
+    val histogramBinMin: Double? = null,
+    val histogramBinMax: Double? = null,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -216,6 +221,17 @@ fun ViewerWebViewHost(state: ViewerState, onLog: (String) -> Unit) {
                             }
                             try {
                                 val obj = org.json.JSONObject(json)
+                                var bins: List<Int>? = null
+                                var binMin: Double? = null
+                                var binMax: Double? = null
+                                if (!obj.isNull("histogramBins")) {
+                                    val arr = obj.getJSONArray("histogramBins")
+                                    bins = (0 until arr.length()).mapNotNull { i -> arr.optInt(i, -1) }.takeIf { it.all { it >= 0 } }
+                                    val bMin = obj.optDouble("histogramBinMin", Double.NaN)
+                                    val bMax = obj.optDouble("histogramBinMax", Double.NaN)
+                                    binMin = if (java.lang.Double.isFinite(bMin) && !bMin.isNaN()) bMin else null
+                                    binMax = if (java.lang.Double.isFinite(bMax) && !bMax.isNaN()) bMax else null
+                                }
                                 state.roiStats.value = RoiStats(
                                     n = obj.optInt("n", 0),
                                     mean = obj.optDouble("mean", Double.NaN),
@@ -227,6 +243,9 @@ fun ViewerWebViewHost(state: ViewerState, onLog: (String) -> Unit) {
                                     p10 = obj.optDouble("p10", Double.NaN),
                                     p75 = obj.optDouble("p75", Double.NaN),
                                     p90 = obj.optDouble("p90", Double.NaN),
+                                    histogramBins = bins,
+                                    histogramBinMin = binMin,
+                                    histogramBinMax = binMax,
                                 )
                             } catch (_: Exception) {
                                 state.roiStats.value = null
@@ -528,8 +547,32 @@ private fun ViewerToggles(state: ViewerState) {
             }
         )
         if (state.roiMode.value) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                listOf("ellipse" to "Ellipse", "rectangle" to "Rect", "brush" to "Brush").forEach { (shape, label) ->
+                    MiniToggle(
+                        label = label,
+                        selected = state.roiShape.value == shape,
+                        onClick = {
+                            state.roiShape.value = shape
+                            state.webViewRef.value?.setRoiShape(shape)
+                        }
+                    )
+                }
+                MiniToggle(
+                    label = "Histogram",
+                    selected = state.roiHistogram.value,
+                    onClick = {
+                        state.roiHistogram.value = !state.roiHistogram.value
+                        state.webViewRef.value?.setRoiHistogram(state.roiHistogram.value)
+                    }
+                )
+            }
             Text(
-                "drag an ellipse on a slice",
+                "drag on a slice",
                 color = Color(0xFF90CAF9),
                 fontSize = 10.sp
             )
@@ -562,29 +605,58 @@ private fun RoiStatsPanel(state: ViewerState) {
         shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, Color(0x5590CAF9))
     ) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.Top) {
-            Text(
-                text = buildString {
-                    appendLine("ROI  n=${stats.n}  mean=${fmtStat(stats.mean)}  sd=${fmtStat(stats.stdev)}")
-                    appendLine("min=${fmtStat(stats.min)}  max=${fmtStat(stats.max)}  skew=${fmtStat(stats.skew)}  kurt=${fmtStat(stats.kurt)}")
-                    append("p10=${fmtStat(stats.p10)}  p75=${fmtStat(stats.p75)}  p90=${fmtStat(stats.p90)}")
-                },
-                modifier = Modifier.weight(1f),
-                color = Color(0xFFE0E0E0),
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace
-            )
-            Text(
-                "x",
-                modifier = Modifier
-                    .clickable {
-                        state.roiStats.value = null
-                        state.webViewRef.value?.clearRoiStats()
+        Column(
+            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                Text(
+                    text = buildString {
+                        appendLine("ROI  n=${stats.n}  mean=${fmtStat(stats.mean)}  sd=${fmtStat(stats.stdev)}")
+                        appendLine("min=${fmtStat(stats.min)}  max=${fmtStat(stats.max)}  skew=${fmtStat(stats.skew)}  kurt=${fmtStat(stats.kurt)}")
+                        append("p10=${fmtStat(stats.p10)}  p75=${fmtStat(stats.p75)}  p90=${fmtStat(stats.p90)}")
+                    },
+                    modifier = Modifier.weight(1f),
+                    color = Color(0xFFE0E0E0),
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+                Text(
+                    "x",
+                    modifier = Modifier
+                        .clickable {
+                            state.roiStats.value = null
+                            state.webViewRef.value?.clearRoiStats()
+                        }
+                        .padding(start = 10.dp),
+                    color = Color(0xFF90CAF9),
+                    fontSize = 14.sp
+                )
+            }
+            if (state.roiHistogram.value && stats.histogramBins != null && stats.histogramBinMin != null && stats.histogramBinMax != null) {
+                val bins = stats.histogramBins!!
+                val binMin = stats.histogramBinMin!!
+                val binMax = stats.histogramBinMax!!
+                val maxBin = bins.maxOrNull() ?: 0
+                Text(
+                    text = "Histogram (25 bins, ${fmtStat(binMin)} to ${fmtStat(binMax)}):",
+                    color = Color(0xFF90CAF9),
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    bins.forEachIndexed { idx, count ->
+                        val barLen = if (maxBin > 0) (count * 20 / maxBin).coerceAtLeast(1) else 0
+                        val bar = "█".repeat(barLen)
+                        Column(
+                            Modifier
+                                .width(4.dp)
+                                .height((barLen * 3).dp)
+                                .background(if (count > 0) Color(0xFF90CAF9) else Color(0x33FFFFFF))
+                        ) {}
                     }
-                    .padding(start = 10.dp),
-                color = Color(0xFF90CAF9),
-                fontSize = 14.sp
-            )
+                }
+            }
         }
     }
 }

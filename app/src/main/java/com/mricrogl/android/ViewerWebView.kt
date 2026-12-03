@@ -98,6 +98,8 @@ class ViewerWebView(context: Context) : WebView(context) {
     fun setCrosshairVisible(visible: Boolean) = eval("window.MRIcroGLBridge && window.MRIcroGLBridge.setCrosshairVisible($visible);")
     fun setRoiMode(enabled: Boolean) = eval("window.MRIcroGLBridge && window.MRIcroGLBridge.setRoiMode($enabled);")
     fun clearRoiStats() = eval("window.MRIcroGLBridge && window.MRIcroGLBridge.clearRoiStats();")
+    fun setRoiShape(shape: String) = eval("window.MRIcroGLBridge && window.MRIcroGLBridge.setRoiShape(${json(shape)});")
+    fun setRoiHistogram(enabled: Boolean) = eval("window.MRIcroGLBridge && window.MRIcroGLBridge.setRoiHistogram($enabled);")
 
     private fun json(s: String): String = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
 

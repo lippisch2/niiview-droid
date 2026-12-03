@@ -25,12 +25,15 @@
   let lastTapY = 0;
   let suppressDblclickUntil = 0;
   let roiMode = false;
+  let roiShape = 'ellipse';
+  let roiHistogram = false;
   let crosshairVisible = true;
   let savedCrosshairWidth = 1;
   let gesture = null;
   let suppressTapUntil = 0;
   let overlay = null;
   let overlayCtx = null;
+  let brushPoints = null;
 
   function clamp(v, lo, hi) {
     return Math.max(lo, Math.min(hi, v));
@@ -256,12 +259,29 @@
     resetNiivueTouch();
     ensureOverlay();
     clearOverlay();
+    brushPoints = roiShape === 'brush' ? [[x, y]] : null;
     gesture = {
       type: 'roi',
       startCanvas: [x, y],
       lastCanvas: [x, y],
       moved: false
     };
+  }
+
+  function drawBrushOverlay(points) {
+    if (!overlayCtx) return;
+    clearOverlay();
+    const ctx = overlayCtx;
+    ctx.strokeStyle = 'rgba(144, 202, 249, 0.95)';
+    ctx.lineWidth = Math.max(2, Math.round(overlay.width / 420));
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length; i++) {
+      ctx.lineTo(points[i][0], points[i][1]);
+    }
+    ctx.stroke();
   }
 
   function updateRoi(ev) {
@@ -271,10 +291,17 @@
     const s = gesture.startCanvas;
     gesture.lastCanvas = [x, y];
     if (Math.hypot(x - s[0], y - s[1]) > 6) gesture.moved = true;
-    drawOverlay(s, [x, y]);
+    if (roiShape === 'brush') {
+      brushPoints.push([x, y]);
+      drawBrushOverlay(brushPoints);
+    } else if (roiShape === 'rectangle') {
+      drawOverlay(s, [x, y]);
+    } else {
+      drawOverlay(s, [x, y]);
+    }
   }
 
-  function roiFromCanvas(p0, p1) {
+  function roiFromCanvas(p0, p1, shape) {
     try {
       const t0 = nv.tileIndex(p0[0], p0[1]);
       const t1 = nv.tileIndex(p1[0], p1[1]);
@@ -284,7 +311,7 @@
       if (!f0 || !(f0[0] >= 0) || !f1 || !(f1[0] >= 0)) return null;
       const v0 = nv.frac2vox(f0);
       const v1 = nv.frac2vox(f1);
-      return computeRoiStats(v0, v1);
+      return computeRoiStats(v0, v1, shape, null);
     } catch (e) {
       return null;
     }
@@ -301,10 +328,28 @@
     suppressTapUntil = performance.now() + 400;
     if (!moved) {
       clearOverlay();
+      brushPoints = null;
       return;
     }
     drawOverlay(s, e);
-    const stats = roiFromCanvas(s, e);
+    let stats = null;
+    if (roiShape === 'brush' && brushPoints && brushPoints.length > 1) {
+      const brushVoxels = [];
+      const tile = nv.tileIndex(s[0], s[1]);
+      if (tile >= 0) {
+        for (let i = 0; i < brushPoints.length; i++) {
+          const f = nv.canvasPos2frac(brushPoints[i]);
+          if (f && f[0] >= 0) {
+            const v = nv.frac2vox(f);
+            brushVoxels.push(v);
+          }
+        }
+      }
+      stats = computeRoiStats(s, e, 'brush', brushVoxels);
+    } else {
+      stats = roiFromCanvas(s, e, roiShape);
+    }
+    brushPoints = null;
     if (stats) android('onRoiStats', JSON.stringify(stats));
   }
 
@@ -368,7 +413,7 @@
     return sorted[lo] * (1 - (idx - lo)) + sorted[hi] * (idx - lo);
   }
 
-  function computeRoiStats(voxStart, voxEnd) {
+  function computeRoiStats(voxStart, voxEnd, shape, brushVoxels) {
     try {
       const vol = nv.volumes[0];
       if (!vol || !vol.img || !vol.hdr) return null;
@@ -377,32 +422,6 @@
       const nx = Math.max(1, dims[1] | 0);
       const ny = Math.max(1, dims[2] | 0);
       const nz = Math.max(1, dims[3] | 0);
-
-      let c = -1;
-      let bestDiff = Infinity;
-      for (let a = 0; a < 3; a++) {
-        const diff = Math.abs(voxStart[a] - voxEnd[a]);
-        if (diff < bestDiff) {
-          bestDiff = diff;
-          c = a;
-        }
-      }
-      if (c < 0 || bestDiff > 2) return null;
-
-      const axis0 = [0, 1, 2].filter(a => a !== c)[0];
-      const axis1 = [0, 1, 2].filter(a => a !== c)[1];
-      const dim = [nx, ny, nz];
-      let lo0 = Math.max(0, Math.min(voxStart[axis0], voxEnd[axis0]));
-      let hi0 = Math.min(dim[axis0] - 1, Math.max(voxStart[axis0], voxEnd[axis0]));
-      let lo1 = Math.max(0, Math.min(voxStart[axis1], voxEnd[axis1]));
-      let hi1 = Math.min(dim[axis1] - 1, Math.max(voxStart[axis1], voxEnd[axis1]));
-      if (hi0 < lo0 || hi1 < lo1) return null;
-
-      const slice = clamp(Math.round((voxStart[c] + voxEnd[c]) * 0.5), 0, dim[c] - 1);
-      const cx = (lo0 + hi0) * 0.5;
-      const cy = (lo1 + hi1) * 0.5;
-      const rx = (hi0 - lo0) * 0.5;
-      const ry = (hi1 - lo1) * 0.5;
 
       let slope = Number(hdr.scl_slope);
       if (!isFinite(slope) || slope === 0) slope = 1;
@@ -413,26 +432,80 @@
       const frameSize = nx * ny * nz;
       const frameOffset = Math.min(frame4D, Math.max(0, (dims[4] | 0) - 1)) * frameSize;
 
-      const area = (hi0 - lo0 + 1) * (hi1 - lo1 + 1);
-      const maxSamples = 400000;
-      const stride = Math.max(1, Math.ceil(Math.sqrt(area / maxSamples)));
-
       const vals = [];
-      const pos = [0, 0, 0];
-      pos[c] = slice;
-      for (let i0 = lo0; i0 <= hi0; i0 += stride) {
-        const dx = rx > 0 ? (i0 - cx) / rx : 0;
-        for (let i1 = lo1; i1 <= hi1; i1 += stride) {
-          const dy = ry > 0 ? (i1 - cy) / ry : 0;
-          if (dx * dx + dy * dy > 1.0001) continue;
-          pos[axis0] = i0;
-          pos[axis1] = i1;
-          const idx = frameOffset + pos[0] + pos[1] * nx + pos[2] * nx * ny;
-          if (idx < 0 || idx >= vol.img.length) continue;
-          const value = Number(vol.img[idx]) * slope + inter;
-          if (isFinite(value)) vals.push(value);
+
+      if (shape === 'brush' && brushVoxels && brushVoxels.length > 0) {
+        const seen = new Set();
+        const radius = 2;
+        for (let bi = 0; bi < brushVoxels.length; bi++) {
+          const v = brushVoxels[bi];
+          const vx = v[0] | 0;
+          const vy = v[1] | 0;
+          const vz = v[2] | 0;
+          for (let dx = -radius; dx <= radius; dx++) {
+            for (let dy = -radius; dy <= radius; dy++) {
+              const nx2 = vx + dx;
+              const ny2 = vy + dy;
+              const nz2 = vz;
+              if (nx2 < 0 || nx2 >= dims[1] || ny2 < 0 || ny2 >= dims[2]) continue;
+              const key = nx2 + ',' + ny2 + ',' + nz2;
+              if (seen.has(key)) continue;
+              seen.add(key);
+              const idx = frameOffset + nx2 + ny2 * nx + nz2 * nx * ny;
+              if (idx < 0 || idx >= vol.img.length) continue;
+              const value = Number(vol.img[idx]) * slope + inter;
+              if (isFinite(value)) vals.push(value);
+            }
+          }
+        }
+      } else {
+        let c = -1;
+        let bestDiff = Infinity;
+        for (let a = 0; a < 3; a++) {
+          const diff = Math.abs(voxStart[a] - voxEnd[a]);
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            c = a;
+          }
+        }
+        if (c < 0 || bestDiff > 2) return null;
+
+        const axis0 = [0, 1, 2].filter(a => a !== c)[0];
+        const axis1 = [0, 1, 2].filter(a => a !== c)[1];
+        const dim = [nx, ny, nz];
+        let lo0 = Math.max(0, Math.min(voxStart[axis0], voxEnd[axis0]));
+        let hi0 = Math.min(dim[axis0] - 1, Math.max(voxStart[axis0], voxEnd[axis0]));
+        let lo1 = Math.max(0, Math.min(voxStart[axis1], voxEnd[axis1]));
+        let hi1 = Math.min(dim[axis1] - 1, Math.max(voxStart[axis1], voxEnd[axis1]));
+        if (hi0 < lo0 || hi1 < lo1) return null;
+
+        const slice = clamp(Math.round((voxStart[c] + voxEnd[c]) * 0.5), 0, dim[c] - 1);
+        const cx = (lo0 + hi0) * 0.5;
+        const cy = (lo1 + hi1) * 0.5;
+        const rx = (hi0 - lo0) * 0.5;
+        const ry = (hi1 - lo1) * 0.5;
+
+        const area = (hi0 - lo0 + 1) * (hi1 - lo1 + 1);
+        const maxSamples = 400000;
+        const stride = Math.max(1, Math.ceil(Math.sqrt(area / maxSamples)));
+
+        const pos = [0, 0, 0];
+        pos[c] = slice;
+        for (let i0 = lo0; i0 <= hi0; i0 += stride) {
+          const dx = rx > 0 ? (i0 - cx) / rx : 0;
+          for (let i1 = lo1; i1 <= hi1; i1 += stride) {
+            const dy = ry > 0 ? (i1 - cy) / ry : 0;
+            if (shape === 'ellipse' && dx * dx + dy * dy > 1.0001) continue;
+            pos[axis0] = i0;
+            pos[axis1] = i1;
+            const idx = frameOffset + pos[0] + pos[1] * nx + pos[2] * nx * ny;
+            if (idx < 0 || idx >= vol.img.length) continue;
+            const value = Number(vol.img[idx]) * slope + inter;
+            if (isFinite(value)) vals.push(value);
+          }
         }
       }
+
       if (vals.length === 0) return null;
 
       let sum = 0;
@@ -462,7 +535,7 @@
       const sorted = Float64Array.from(vals);
       sorted.sort();
 
-      return {
+      const result = {
         n: n,
         mean: mean,
         min: min,
@@ -474,6 +547,23 @@
         p75: percentile(sorted, 0.75),
         p90: percentile(sorted, 0.90)
       };
+
+      if (roiHistogram && n > 0) {
+        const binCount = 25;
+        const binWidth = (max - min) / binCount;
+        const bins = new Int32Array(binCount);
+        for (let i = 0; i < vals.length; i++) {
+          let binIdx = Math.floor((vals[i] - min) / binWidth);
+          if (binIdx >= binCount) binIdx = binCount - 1;
+          if (binIdx < 0) binIdx = 0;
+          bins[binIdx]++;
+        }
+        result.histogramBins = Array.from(bins);
+        result.histogramBinMin = min;
+        result.histogramBinMax = max;
+      }
+
+      return result;
     } catch (e) {
       return null;
     }
@@ -658,6 +748,15 @@
         },
         clearRoiStats: function () {
           android('onRoiStats', '');
+        },
+        setRoiShape: function (shape) {
+          const allowed = ['ellipse', 'rectangle', 'brush'];
+          roiShape = allowed.indexOf(String(shape)) >= 0 ? String(shape) : 'ellipse';
+          gesture = null;
+          clearOverlay();
+        },
+        setRoiHistogram: function (enabled) {
+          roiHistogram = !!enabled;
         },
       };
       if (nv.volumes.length < 1) {
