@@ -1,0 +1,2 @@
+-keepclassmembers class com.mricrogl.android.Dcm2NiixBridge { *; }
+-keepclassmembers class com.mricrogl.android.ViewerWebView$* { *; }
