@@ -51,12 +51,16 @@ class MainActivity : ComponentActivity() {
             val openNifti = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
                 if (uri != null) importNifti(uri, state)
             }
+            val openNiftiFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+                if (uri != null) importNiftiFolder(uri, state)
+            }
 
             ViewerScreen(
                 state = state,
                 onOpenFolder = { openFolder.launch(null) },
                 onOpenZip = { openZip.launch("application/zip") },
                 onOpenNifti = { openNifti.launch(arrayOf("application/gzip", "application/octet-stream", "*/*")) },
+                onOpenNiftiFolder = { openNiftiFolder.launch(null) },
                 onExport = { exportActive(state) },
                 onSeriesSelected = { file -> loadSeries(file, state) },
                 onLog = { msg -> scope.launch { state.appendLog(msg) } }
@@ -110,6 +114,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun importNiftiFolder(uri: Uri, state: ViewerState) {
+        lifecycleScope.launch {
+            state.busy.value = true
+            state.appendLog("Importing NIfTI folder...")
+            try {
+                val count = withContext(Dispatchers.IO) {
+                    StorageManager.stageNiftiFolder(this@MainActivity, uri)
+                }
+                if (count == 0) {
+                    state.appendLog("No NIfTI files found in that folder.")
+                    toast("No NIfTI files found")
+                    return@launch
+                }
+                refreshSeries(state, autoLoad = true)
+                state.appendLog("NIfTI folder ready: $count volume(s).")
+            } catch (e: Exception) {
+                state.appendLog("NIfTI folder import failed: ${e.message}")
+                toast("Import failed: ${e.message}")
+            } finally { state.busy.value = false }
+        }
+    }
+
     private suspend fun promptAndConvert(inDir: File, state: ViewerState) {
         val outDir = withContext(Dispatchers.IO) { StorageManager.niiOutDir(this@MainActivity) }
         state.appendLog("Scanning DICOM series...")
@@ -135,7 +161,7 @@ class MainActivity : ComponentActivity() {
         val checked = BooleanArray(convertible.size) { i -> i == 0 }
         val selected = kotlinx.coroutines.suspendCancellableCoroutine<List<DicomSeriesInfo>?> { cont ->
             runOnUiThread {
-                android.app.AlertDialog.Builder(this)
+                val builder = android.app.AlertDialog.Builder(this)
                     .setTitle("Select series to convert")
                     .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
                     .setPositiveButton("Convert") { _, _ ->
@@ -145,7 +171,25 @@ class MainActivity : ComponentActivity() {
                     .setNeutralButton("All") { _, _ -> cont.resumeWith(Result.success(convertible)) }
                     .setNegativeButton("Cancel") { _, _ -> cont.resumeWith(Result.success(null)) }
                     .setOnCancelListener { cont.resumeWith(Result.success(null)) }
-                    .show()
+
+                val dialog = builder.create()
+                dialog.setOnShowListener {
+                    val quarterScreen = (resources.displayMetrics.heightPixels / 4).coerceAtLeast(1)
+                    dialog.listView?.apply {
+                        layoutParams = (layoutParams ?: android.view.ViewGroup.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            quarterScreen
+                        )).apply { height = quarterScreen }
+                        isVerticalScrollBarEnabled = true
+                        isVerticalFadingEdgeEnabled = true
+                        isFastScrollEnabled = true
+                        isFastScrollAlwaysVisible = true
+                        isScrollbarFadingEnabled = false
+                        overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
+                        requestLayout()
+                    }
+                }
+                dialog.show()
             }
         }
         if (selected == null) {

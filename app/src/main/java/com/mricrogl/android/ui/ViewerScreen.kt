@@ -3,10 +3,12 @@ package com.mricrogl.android.ui
 import android.annotation.SuppressLint
 import android.view.ViewGroup
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -16,8 +18,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.IntOffset
@@ -76,6 +86,7 @@ fun ViewerScreen(
     onOpenFolder: () -> Unit,
     onOpenZip: () -> Unit,
     onOpenNifti: () -> Unit,
+    onOpenNiftiFolder: () -> Unit,
     onExport: () -> Unit,
     onSeriesSelected: (File) -> Unit,
     onLog: (String) -> Unit,
@@ -98,7 +109,7 @@ fun ViewerScreen(
                 ViewerWebViewHost(state = state, onLog = onLog)
 
                 Column(Modifier.fillMaxWidth().align(Alignment.TopCenter)) {
-                    TopBar(state, onOpenFolder, onOpenZip, onOpenNifti, onExport, onSeriesSelected)
+                    TopBar(state, onOpenFolder, onOpenZip, onOpenNifti, onOpenNiftiFolder, onExport, onSeriesSelected)
                     VoxelStrip(state.voxelInfo.value)
                     ViewerToggles(state)
                     RoiStatsPanel(state)
@@ -334,11 +345,15 @@ private fun TopBar(
     onOpenFolder: () -> Unit,
     onOpenZip: () -> Unit,
     onOpenNifti: () -> Unit,
+    onOpenNiftiFolder: () -> Unit,
     onExport: () -> Unit,
     onSeriesSelected: (File) -> Unit,
 ) {
     var importMenu by remember { mutableStateOf(false) }
     var seriesMenu by remember { mutableStateOf(false) }
+    val seriesMenuMaxHeight = (LocalConfiguration.current.screenHeightDp / 4).dp
+    val seriesScrollState = rememberScrollState()
+    val menuSurface = MaterialTheme.colorScheme.surface
     Surface(color = Color(0xCC111111), tonalElevation = 2.dp) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
@@ -350,6 +365,7 @@ private fun TopBar(
                     DropdownMenuItem(text = { Text("Open DICOM Folder") }, onClick = { importMenu = false; onOpenFolder() })
                     DropdownMenuItem(text = { Text("Open ZIP Study") }, onClick = { importMenu = false; onOpenZip() })
                     DropdownMenuItem(text = { Text("Open NIfTI (.nii.gz)") }, onClick = { importMenu = false; onOpenNifti() })
+                    DropdownMenuItem(text = { Text("Open NIfTI Folder") }, onClick = { importMenu = false; onOpenNiftiFolder() })
                 }
             }
 
@@ -362,7 +378,17 @@ private fun TopBar(
                 OutlinedButton(onClick = { seriesMenu = true }, modifier = Modifier.fillMaxWidth()) {
                     Text(label, maxLines = 1, fontSize = 12.sp)
                 }
-                DropdownMenu(expanded = seriesMenu, onDismissRequest = { seriesMenu = false }) {
+                DropdownMenu(
+                    expanded = seriesMenu,
+                    onDismissRequest = { seriesMenu = false },
+                    modifier = Modifier
+                        .heightIn(max = seriesMenuMaxHeight)
+                        .drawWithContent {
+                            drawContent()
+                            drawSeriesMenuScrollIndicators(seriesScrollState, menuSurface)
+                        },
+                    scrollState = seriesScrollState
+                ) {
                     state.series.value.forEach { f ->
                         DropdownMenuItem(text = { Text(f.name, fontSize = 12.sp) }, onClick = {
                             seriesMenu = false
@@ -381,9 +407,86 @@ private fun TopBar(
     }
 }
 
+private fun DrawScope.drawSeriesMenuScrollIndicators(scrollState: ScrollState, surface: Color) {
+    if (scrollState.maxValue <= 0) return
+    val fadeHeight = 30.dp.toPx()
+    val chevronColor = Color(0xFFB0BEC5)
+    val chevronWidth = 12.dp.toPx()
+    val chevronHeight = 7.dp.toPx()
+    val chevronStroke = 2.dp.toPx()
+    val centerX = size.width / 2f
+
+    if (scrollState.value > 0) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(surface.copy(alpha = 0.96f), Color.Transparent),
+                startY = 0f,
+                endY = fadeHeight
+            ),
+            size = Size(size.width, fadeHeight)
+        )
+        val y = 10.dp.toPx()
+        drawLine(
+            chevronColor,
+            Offset(centerX - chevronWidth / 2f, y + chevronHeight / 2f),
+            Offset(centerX, y - chevronHeight / 2f),
+            chevronStroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            chevronColor,
+            Offset(centerX, y - chevronHeight / 2f),
+            Offset(centerX + chevronWidth / 2f, y + chevronHeight / 2f),
+            chevronStroke,
+            cap = StrokeCap.Round
+        )
+    }
+
+    if (scrollState.value < scrollState.maxValue) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Transparent, surface.copy(alpha = 0.96f)),
+                startY = size.height - fadeHeight,
+                endY = size.height
+            ),
+            size = Size(size.width, size.height)
+        )
+        val y = size.height - 10.dp.toPx()
+        drawLine(
+            chevronColor,
+            Offset(centerX - chevronWidth / 2f, y - chevronHeight / 2f),
+            Offset(centerX, y + chevronHeight / 2f),
+            chevronStroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            chevronColor,
+            Offset(centerX, y + chevronHeight / 2f),
+            Offset(centerX + chevronWidth / 2f, y - chevronHeight / 2f),
+            chevronStroke,
+            cap = StrokeCap.Round
+        )
+    }
+
+    val trackWidth = 3.dp.toPx()
+    val trackX = size.width - trackWidth - 3.dp.toPx()
+    val viewport = size.height
+    val content = viewport + scrollState.maxValue
+    if (content > 0f) {
+        val minThumb = 24.dp.toPx().coerceAtMost(viewport)
+        val thumbHeight = (viewport * viewport / content).coerceIn(minThumb, viewport)
+        val thumbTop = (scrollState.value.toFloat() / scrollState.maxValue) * (viewport - thumbHeight)
+        drawRoundRect(
+            color = chevronColor.copy(alpha = 0.45f),
+            topLeft = Offset(trackX, thumbTop),
+            size = Size(trackWidth, thumbHeight),
+            cornerRadius = CornerRadius(trackWidth / 2f, trackWidth / 2f)
+        )
+    }
+}
+
 @Composable
-private fun VoxelStrip(text: String) {
-    Surface(color = Color(0xAA000000)) {
+private fun VoxelStrip(text: String) {    Surface(color = Color(0xAA000000)) {
         Text(
             text = text,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),

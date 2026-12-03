@@ -80,12 +80,77 @@ object StorageManager {
         outDir.deleteRecursively()
         outDir.mkdirs()
         val name = sanitizeName(queryName(context, uri) ?: "volume.nii.gz")
-        val safe = if (name.endsWith(".nii.gz") || name.endsWith(".nii")) name else "$name.nii.gz"
+        val safe = normalizeNiftiName(name)
         val dest = File(outDir, safe)
         context.contentResolver.openInputStream(uri)?.use { input ->
             FileOutputStream(dest).use { output -> input.copyTo(output) }
         } ?: error("Cannot open NIfTI file")
         return dest
+    }
+
+    fun stageNiftiFolder(context: Context, treeUri: Uri): Int {
+        val root = DocumentFile.fromTreeUri(context, treeUri) ?: error("Cannot open folder")
+        val niftiDocs = mutableListOf<DocumentFile>()
+        collectNiftiDocs(root, niftiDocs)
+        if (niftiDocs.isEmpty()) return 0
+
+        val outDir = niiOutDir(context)
+        outDir.deleteRecursively()
+        outDir.mkdirs()
+        for (doc in niftiDocs) {
+            val original = doc.name ?: "volume.nii.gz"
+            val targetName = uniqueFileName(outDir, normalizeNiftiName(sanitizeName(original)))
+            val dest = File(outDir, targetName)
+            context.contentResolver.openInputStream(doc.uri)?.use { input ->
+                FileOutputStream(dest).use { output -> input.copyTo(output) }
+            } ?: error("Cannot open ${doc.name}")
+
+            val sourceBase = niiBaseName(original)
+            val targetBase = niiBaseName(targetName)
+            val parent = doc.parentFile ?: continue
+            for (ext in listOf("json", "bval", "bvec")) {
+                val sidecar = parent.findFile("$sourceBase.$ext") ?: continue
+                if (!sidecar.isFile) continue
+                context.contentResolver.openInputStream(sidecar.uri)?.use { input ->
+                    FileOutputStream(File(outDir, "$targetBase.$ext")).use { output -> input.copyTo(output) }
+                }
+            }
+        }
+        return niftiDocs.size
+    }
+
+    private fun collectNiftiDocs(doc: DocumentFile, out: MutableList<DocumentFile>) {
+        if (doc.isDirectory) {
+            for (child in doc.listFiles()) collectNiftiDocs(child, out)
+        } else if (doc.isFile) {
+            val name = doc.name?.lowercase() ?: return
+            if (name.endsWith(".nii") || name.endsWith(".nii.gz")) out.add(doc)
+        }
+    }
+
+    private fun normalizeNiftiName(name: String): String {
+        val lower = name.lowercase()
+        return when {
+            lower.endsWith(".nii.gz") -> name.dropLast(7) + ".nii.gz"
+            lower.endsWith(".nii") -> name.dropLast(4) + ".nii"
+            else -> "$name.nii.gz"
+        }
+    }
+
+    private fun uniqueFileName(dir: File, name: String): String {
+        if (!File(dir, name).exists()) return name
+        val lower = name.lowercase()
+        val (base, ext) = when {
+            lower.endsWith(".nii.gz") -> name.dropLast(7) to ".nii.gz"
+            lower.endsWith(".nii") -> name.dropLast(4) to ".nii"
+            else -> name.substringBeforeLast('.', name) to ""
+        }
+        var index = 2
+        while (true) {
+            val candidate = "${base}_$index$ext"
+            if (!File(dir, candidate).exists()) return candidate
+            index++
+        }
     }
 
     fun listNiftiFiles(context: Context): List<File> {

@@ -89,6 +89,7 @@ The ROI outline remains visible after the finger is lifted, and the stats panel 
 - **Open DICOM Folder** — recursively stages a folder and scans for series.
 - **Open ZIP Study** — extracts a ZIP safely, including Zip Slip protection.
 - **Open NIfTI** — accepts `.nii` and `.nii.gz`.
+- **Open NIfTI Folder** — imports every `.nii` / `.nii.gz` in the selected folder and its subfolders, along with matching `.json`, `.bval`, and `.bvec` sidecars.
 - Series selection dialog before conversion.
 - Scout/localizer series are filtered out of the import prompt and NIfTI list.
 - **Export** writes the active NIfTI and its JSON sidecar to `Downloads/MRIcroGL`.
@@ -162,6 +163,7 @@ If your SDK is elsewhere, replace the path in `local.properties`. The file is in
    - DICOM folder
    - ZIP study
    - NIfTI `.nii` / `.nii.gz`
+   - A NIfTI folder containing one or more volumes
 3. **Select series** when prompted. Scout/localizer series are hidden.
 4. **Choose a view** from the bottom drawer: Native, MPR, AX, COR, SAG, or 3D.
 5. **Adjust the image** with window/level presets, the range slider, or a colormap.
