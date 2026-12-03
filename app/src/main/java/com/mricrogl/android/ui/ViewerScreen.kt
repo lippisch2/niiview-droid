@@ -293,7 +293,7 @@ private fun BValueOverlay(state: ViewerState, modifier: Modifier = Modifier) {
 
 @Composable
 private fun SliceScrollOverlay(state: ViewerState, modifier: Modifier = Modifier) {
-    if (state.activeSeries.value == null || state.sliceType.value == "3d") return
+    if ((state.activeSeries.value == null && !state.showingSample.value) || state.sliceType.value == "3d") return
     var dragging by remember { mutableStateOf(false) }
     val thumbHeight = 52.dp
     val thumbPx = with(LocalDensity.current) { thumbHeight.toPx() }
