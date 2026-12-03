@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">NiiView Droid</string>
     <string name="about_title">About NiiView Droid</string>
-    <string name="about_text">NiiView Droid\nMRI NIfTI viewer for Android</string>
+    <string name="about_text">NiiView Droid is a touch-first NIfTI and DICOM viewer for Android.\n\nReview volumes in Native, MPR, AX, COR, SAG, and 3D views. Draw ellipse ROIs with statistics, adjust window/level and colormaps, convert DICOM studies on-device, and export results to Downloads/MRIcroGL.\n\nBuilt with Niivue, dcm2niix, OpenJPEG, and CharLS.\n\nResearch and educational use only. Not a medical device.</string>
     <string name="about_ok">OK</string>
 </resources>

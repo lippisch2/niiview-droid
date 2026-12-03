@@ -102,7 +102,13 @@ fun ControlDrawer(state: ViewerState) {
             onDismissRequest = { aboutOpen = false },
             title = { Text(stringResource(R.string.about_title)) },
             text = {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Image(
                         painter = painterResource(R.drawable.niiview_logo),
                         contentDescription = "NiiView Droid logo",
