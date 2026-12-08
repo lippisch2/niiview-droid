@@ -93,7 +93,7 @@ fun VolBrainPrepareSheet(
             Text("Send to volBrain", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Select the volumes to make available. Some pipelines need more than one, for example T1w + FLAIR, T1w + T2w, or T1w + PET. The website decides which slot is which.",
+                "Select the volumes to make available. Use 3D T1w, FLAIR, or T2w volumes — some pipelines need two, for example T1w + FLAIR or T1w + T2w. DWI and other series are not needed. The website decides which slot is which.",
                 fontSize = 12.sp,
                 color = Color(0xFFB0BEC5)
             )

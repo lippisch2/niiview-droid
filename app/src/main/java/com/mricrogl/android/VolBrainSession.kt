@@ -203,15 +203,9 @@ object VolBrainSessionStore {
 object VolumeTag {
     private val t1 = Regex("(^|[^a-z0-9])t1(w|weighted)?([^a-z0-9]|$)")
     private val t2 = Regex("(^|[^a-z0-9])t2(w|weighted)?([^a-z0-9]|$)")
-    private val pd = Regex("(^|[^a-z0-9])pd(w|weighted)?([^a-z0-9]|$)")
-    private val pet = Regex("(^|[^a-z0-9])(pet|amyloid|tau|fdg|florbetapir|flutemetamol|flortaucipir)([^a-z0-9]|$)")
-    private val dwi = Regex("(^|[^a-z0-9])(dwi|dti|dti_|diffusion|adc|trace)([^a-z0-9]|$)")
-    private val bold = Regex("(^|[^a-z0-9])(bold|fmri|resting|rest)([^a-z0-9]|$)")
-    private val mra = Regex("(^|[^a-z0-9])(tof|mra|angio)([^a-z0-9]|$)")
 
     fun detect(nii: File): String {
         val meta = sidecar(nii)
-        val modality = meta?.optString("Modality").orEmpty()
         val text = buildString {
             append(nii.name).append(' ')
             if (meta != null) {
@@ -227,26 +221,16 @@ object VolumeTag {
                 }
             }
         }.lowercase()
-        return classify(text, modality)
+        return classify(text)
     }
 
-    fun detectByName(name: String): String = classify(name.lowercase(), "")
+    fun detectByName(name: String): String = classify(name.lowercase())
 
-    private fun classify(text: String, modality: String): String {
-        val m = modality.uppercase()
-        return when {
-            text.contains("flair") -> "FLAIR"
-            dwi.containsMatchIn(text) -> "DWI"
-            bold.containsMatchIn(text) -> "fMRI"
-            mra.containsMatchIn(text) -> "MRA"
-            pet.containsMatchIn(text) || m == "PT" -> "PET"
-            m == "CT" || Regex("(^|[^a-z0-9])ct([^a-z0-9]|$)").containsMatchIn(text) -> "CT"
-            t1.containsMatchIn(text) -> "T1w"
-            t2.containsMatchIn(text) -> "T2w"
-            pd.containsMatchIn(text) -> "PDw"
-            m == "MR" -> "MR"
-            else -> "Vol"
-        }
+    private fun classify(text: String): String = when {
+        text.contains("flair") -> "FLAIR"
+        t1.containsMatchIn(text) -> "T1w"
+        t2.containsMatchIn(text) -> "T2w"
+        else -> "Vol"
     }
 
     private fun sidecar(nii: File): JSONObject? {
