@@ -1,5 +1,6 @@
 package com.mricrogl.android
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
@@ -16,6 +17,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.lifecycleScope
 import com.mricrogl.android.ui.ViewerScreen
 import com.mricrogl.android.ui.ViewerState
+import com.mricrogl.android.ui.VolBrainConsentDialog
+import com.mricrogl.android.ui.VolBrainPrepareSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -41,6 +44,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val ctx = LocalContext.current
             val scope = rememberCoroutineScope()
+            var showVolBrainPrep by remember { mutableStateOf(false) }
+            var consentFiles by remember { mutableStateOf<List<File>?>(null) }
 
             val openFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
                 if (uri != null) importFolder(uri, state)
@@ -62,9 +67,37 @@ class MainActivity : ComponentActivity() {
                 onOpenNifti = { openNifti.launch(arrayOf("application/gzip", "application/octet-stream", "*/*")) },
                 onOpenNiftiFolder = { openNiftiFolder.launch(null) },
                 onExport = { exportActive(state) },
+                onSendToVolBrain = { showVolBrainPrep = true },
                 onSeriesSelected = { file -> loadSeries(file, state) },
                 onLog = { msg -> scope.launch { state.appendLog(msg) } }
             )
+
+            if (showVolBrainPrep) {
+                VolBrainPrepareSheet(
+                    files = state.series.value,
+                    active = state.activeSeries.value,
+                    onDismiss = { showVolBrainPrep = false },
+                    onPrepare = { selected ->
+                        showVolBrainPrep = false
+                        if (hasVolBrainConsent()) {
+                            prepareAndOpenVolBrain(selected, state)
+                        } else {
+                            consentFiles = selected
+                        }
+                    }
+                )
+            }
+
+            consentFiles?.let { selected ->
+                VolBrainConsentDialog(
+                    onAccept = {
+                        setVolBrainConsent()
+                        consentFiles = null
+                        prepareAndOpenVolBrain(selected, state)
+                    },
+                    onDecline = { consentFiles = null }
+                )
+            }
         }
     }
 
@@ -293,6 +326,41 @@ class MainActivity : ComponentActivity() {
                 state.appendLog("Export failed: ${e.message}")
                 toast("Export failed: ${e.message}")
             } finally { state.busy.value = false }
+        }
+    }
+
+    private fun hasVolBrainConsent(): Boolean =
+        getSharedPreferences("volbrain", MODE_PRIVATE).getBoolean("consent", false)
+
+    private fun setVolBrainConsent() {
+        getSharedPreferences("volbrain", MODE_PRIVATE).edit().putBoolean("consent", true).apply()
+    }
+
+    private fun prepareAndOpenVolBrain(files: List<File>, state: ViewerState) {
+        if (files.isEmpty()) {
+            toast("No volumes selected")
+            return
+        }
+        lifecycleScope.launch {
+            state.busy.value = true
+            try {
+                val session = withContext(Dispatchers.IO) {
+                    VolBrainSessionStore.cleanup(this@MainActivity)
+                    VolBrainSessionStore.create(this@MainActivity, files) { line ->
+                        lifecycleScope.launch(Dispatchers.Main) { state.appendLog(line) }
+                    }
+                }
+                state.appendLog("Prepared ${session.volumes.size} volume(s) for volBrain.")
+                startActivity(
+                    Intent(this@MainActivity, VolBrainActivity::class.java)
+                        .putExtra(VolBrainActivity.EXTRA_SESSION_DIR, session.dir.absolutePath)
+                )
+            } catch (e: Exception) {
+                state.appendLog("volBrain preparation failed: ${e.message}")
+                toast("Could not prepare: ${e.message}")
+            } finally {
+                state.busy.value = false
+            }
         }
     }
 

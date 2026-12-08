@@ -92,6 +92,7 @@ fun ViewerScreen(
     onOpenNifti: () -> Unit,
     onOpenNiftiFolder: () -> Unit,
     onExport: () -> Unit,
+    onSendToVolBrain: () -> Unit,
     onSeriesSelected: (File) -> Unit,
     onLog: (String) -> Unit,
 ) {
@@ -113,7 +114,7 @@ fun ViewerScreen(
                 ViewerWebViewHost(state = state, onLog = onLog)
 
                 Column(Modifier.fillMaxWidth().align(Alignment.TopCenter)) {
-                    TopBar(state, onOpenFolder, onOpenZip, onOpenNifti, onOpenNiftiFolder, onExport, onSeriesSelected)
+                    TopBar(state, onOpenFolder, onOpenZip, onOpenNifti, onOpenNiftiFolder, onExport, onSendToVolBrain, onSeriesSelected)
                     VoxelStrip(state.voxelInfo.value)
                     ViewerToggles(state)
                     if (state.showingSample.value) {
@@ -371,10 +372,12 @@ private fun TopBar(
     onOpenNifti: () -> Unit,
     onOpenNiftiFolder: () -> Unit,
     onExport: () -> Unit,
+    onSendToVolBrain: () -> Unit,
     onSeriesSelected: (File) -> Unit,
 ) {
     var importMenu by remember { mutableStateOf(false) }
     var seriesMenu by remember { mutableStateOf(false) }
+    var exportMenu by remember { mutableStateOf(false) }
     val seriesMenuMaxHeight = (LocalConfiguration.current.screenHeightDp / 4).dp
     val seriesScrollState = rememberScrollState()
     val menuSurface = MaterialTheme.colorScheme.surface
@@ -426,7 +429,22 @@ private fun TopBar(
             }
 
             Spacer(Modifier.width(8.dp))
-            FilledTonalButton(onClick = onExport, enabled = state.activeSeries.value != null) { Text("Export") }
+            Box {
+                FilledTonalButton(
+                    onClick = { exportMenu = true },
+                    enabled = state.activeSeries.value != null
+                ) { Text("Export") }
+                DropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Save to Downloads") },
+                        onClick = { exportMenu = false; onExport() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Send to volBrain…") },
+                        onClick = { exportMenu = false; onSendToVolBrain() }
+                    )
+                }
+            }
         }
     }
 }
