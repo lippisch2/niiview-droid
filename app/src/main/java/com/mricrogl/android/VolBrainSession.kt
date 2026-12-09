@@ -10,6 +10,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.security.SecureRandom
 import java.util.zip.GZIPOutputStream
 
@@ -17,10 +18,27 @@ data class VolBrainVolume(
     val sourceName: String,
     val upload: File,
     val tag: String,
+    val header: VolBrainHeader? = null,
 ) {
     val size: Long get() = upload.length()
     val displayName: String get() = upload.name
+    val dims: String get() = header?.let { "${it.dimX}x${it.dimY}x${it.dimZ}" } ?: "?"
+    val voxSize: String get() = header?.let { "${it.voxX}x${it.voxY}x${it.voxZ} mm" } ?: "?"
 }
+
+data class VolBrainHeader(
+    val dimX: Int,
+    val dimY: Int,
+    val dimZ: Int,
+    val voxX: Float,
+    val voxY: Float,
+    val voxZ: Float,
+    val hasDescrip: Boolean,
+    val hasDbName: Boolean,
+    val hasAuxFile: Boolean,
+    val hasIntentName: Boolean,
+    val is3d: Boolean,
+)
 
 data class VolBrainSession(
     val dir: File,
@@ -57,7 +75,8 @@ object VolBrainSessionStore {
                 val tag = VolumeTag.detect(source)
                 val upload = File(dir, "vbl_${tag}_${hex(4)}.nii.gz")
                 copyAsNiiGz(source, upload)
-                volumes += VolBrainVolume(source.name, upload, tag)
+                val header = readHeader(upload)
+                volumes += VolBrainVolume(source.name, upload, tag, header)
             }
             if (volumes.isEmpty()) throw IOException("No valid NIfTI files selected")
             writeManifest(dir, volumes)
@@ -92,8 +111,9 @@ object VolBrainSessionStore {
             temp.delete()
         }
         val volume = VolBrainVolume(sourceName, upload, tag)
-        writeManifest(session.dir, session.volumes + volume)
-        return volume
+        val header = readHeader(upload)
+        writeManifest(session.dir, session.volumes + volume.copy(header = header))
+        return volume.copy(header = header)
     }
 
     fun load(context: Context, dir: File): VolBrainSession? {
@@ -163,12 +183,92 @@ object VolBrainSessionStore {
     }
 
     private fun copyAsNiiGz(source: File, dest: File) {
-        if (isGzip(source)) {
-            source.copyTo(dest, overwrite = true)
-        } else {
-            GZIPOutputStream(FileOutputStream(dest), 64 * 1024).use { gz ->
-                FileInputStream(source).use { input -> input.copyTo(gz, 64 * 1024) }
+        val scratch = File(dest.parentFile, "scratch_${hex(4)}.nii.gz")
+        try {
+            if (isGzip(source)) {
+                source.copyTo(scratch, overwrite = true)
+            } else {
+                GZIPOutputStream(FileOutputStream(scratch), 64 * 1024).use { gz ->
+                    FileInputStream(source).use { input -> input.copyTo(gz, 64 * 1024) }
+                }
             }
+            val header = readHeader(scratch)
+            scrubHeader(scratch, header)
+            scratch.copyTo(dest, overwrite = true)
+        } finally {
+            scratch.delete()
+        }
+    }
+
+    fun readHeader(file: File): VolBrainHeader? {
+        if (!file.isFile || file.length() < 348) return null
+        return try {
+            FileInputStream(file).use { input ->
+                input.skip(14L) // db_name at offset 14
+                val dbName = input.readNBytes(18)
+                input.skip(26L) // extents through dim_info
+                val dims = input.readNBytes(16) // dim[0..7] at offset 40
+                val dimX = littleEndianShort(dims, 2).toInt()
+                val dimY = littleEndianShort(dims, 4).toInt()
+                val dimZ = littleEndianShort(dims, 6).toInt()
+                input.skip(36L) // intent_p1 through slice_start
+                val pix = input.readNBytes(32) // pixdim[0..7]
+                val voxX = littleEndianFloat(pix, 4)
+                val voxY = littleEndianFloat(pix, 8)
+                val voxZ = littleEndianFloat(pix, 12)
+                input.skip(32L) // vox_offset through glmin
+                val descrip = input.readNBytes(80)
+                val auxFile = input.readNBytes(24)
+                input.skip(4L) // qform_code and sform_code
+                input.skip(40L) // quatern through qoffset_z
+                input.skip(48L) // srow_x/y/z
+                val intentName = input.readNBytes(16)
+                input.skip(4L) // magic
+
+                VolBrainHeader(
+                    dimX = dimX,
+                    dimY = dimY,
+                    dimZ = dimZ,
+                    voxX = voxX,
+                    voxY = voxY,
+                    voxZ = voxZ,
+                    hasDescrip = descrip.any { it.toInt() != 0 },
+                    hasDbName = dbName.any { it.toInt() != 0 },
+                    hasAuxFile = auxFile.any { it.toInt() != 0 },
+                    hasIntentName = intentName.any { it.toInt() != 0 },
+                    is3d = dimZ > 1,
+                )
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun littleEndianShort(b: ByteArray, off: Int): Int =
+        (b[off].toInt() and 0xFF) or ((b[off + 1].toInt() and 0xFF) shl 8)
+
+    private fun littleEndianFloat(b: ByteArray, off: Int): Float {
+        val intBits = (b[off].toInt() and 0xFF) or
+            ((b[off + 1].toInt() and 0xFF) shl 8) or
+            ((b[off + 2].toInt() and 0xFF) shl 16) or
+            (b[off + 3].toInt() shl 24)
+        return java.lang.Float.intBitsToFloat(intBits)
+    }
+
+    private fun scrubHeader(file: File, header: VolBrainHeader?) {
+        if (header == null) return
+        val raf = RandomAccessFile(file, "rw")
+        try {
+            raf.seek(14L)
+            raf.write(ByteArray(18)) // db_name
+            raf.seek(148L)
+            raf.write(ByteArray(80)) // descrip
+            raf.seek(228L)
+            raf.write(ByteArray(24)) // aux_file
+            raf.seek(328L)
+            raf.write(ByteArray(16)) // intent_name
+        } finally {
+            raf.close()
         }
     }
 

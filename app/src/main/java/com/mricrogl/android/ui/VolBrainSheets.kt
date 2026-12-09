@@ -17,6 +17,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -33,7 +35,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import com.mricrogl.android.VolumeTag
+import com.mricrogl.android.VolBrainSessionStore
 import com.mricrogl.android.formatBytes
 import java.io.File
 
@@ -93,7 +98,8 @@ fun VolBrainPrepareSheet(
             Text("Send to volBrain", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Select the volumes to make available. Use 3D T1w, FLAIR, or T2w volumes — some pipelines need two, for example T1w + FLAIR or T1w + T2w. DWI and other series are not needed. The website decides which slot is which.",
+                "Select the volumes to make available. Use 3D T1w, FLAIR, or T2w volumes — some pipelines need two, for example T1w + FLAIR or T1w + T2w. DWI and other series are not needed. The website decides which slot is which.\n" +
+                    "Orange text flags a volume that is not 3D or has identifying data in its NIfTI header. Headers are scrubbed before upload.",
                 fontSize = 12.sp,
                 color = Color(0xFFB0BEC5)
             )
@@ -115,6 +121,10 @@ fun VolBrainPrepareSheet(
                     }
                     entries.forEach { (file, tag) ->
                         val selected = checked[file] == true
+                        val header = remember(file) { VolBrainSessionStore.readHeader(file) }
+                        val isNot3d = header != null && !header.is3d
+                        val hasPhi = header != null &&
+                            (header.hasDescrip || header.hasDbName || header.hasAuxFile || header.hasIntentName)
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -131,12 +141,32 @@ fun VolBrainPrepareSheet(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val summary = buildString {
+                                    append(tag)
+                                    if (header != null) {
+                                        append(" · ${header.dimX}x${header.dimY}x${header.dimZ}")
+                                        append(" · ${"%.2f".format(header.voxX)}x${"%.2f".format(header.voxY)}x${"%.2f".format(header.voxZ)} mm")
+                                    } else {
+                                        append(" · ?")
+                                    }
+                                    if (isNot3d) append(" · not 3D")
+                                    if (hasPhi) append(" · PHI in header")
+                                }
                                 Text(
-                                    "$tag · ${formatBytes(file.length())}",
+                                    summary,
                                     fontSize = 10.sp,
-                                    color = Color(0xFF90CAF9),
+                                    color = if (isNot3d || hasPhi) Color(0xFFFF8A65) else Color(0xFF90CAF9),
                                     fontFamily = FontFamily.Monospace
                                 )
+                            }
+                            if (isNot3d || hasPhi) {
+                                IconButton(onClick = {}) {
+                                    Icon(
+                                        Icons.Default.Info,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFF8A65)
+                                    )
+                                }
                             }
                         }
                     }
