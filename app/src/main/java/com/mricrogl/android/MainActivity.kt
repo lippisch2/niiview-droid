@@ -34,13 +34,15 @@ data class DicomSeriesInfo(
 )
 
 class MainActivity : ComponentActivity() {
+    private lateinit var state: ViewerState
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()),
             navigationBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb())
         )
-        val state = ViewerState()
+        state = ViewerState()
         val incomingNifti = handleIncomingIntent(intent)
         setContent {
             val ctx = LocalContext.current
@@ -63,23 +65,7 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(incomingNifti) {
                 incomingNifti?.let { uri ->
-                    state.busy.value = true
-                    state.appendLog("Opening ${uri.lastPathSegment ?: uri.toString()}...")
-                    lifecycleScope.launch {
-                        try {
-                            withContext(Dispatchers.IO) {
-                                StorageManager.cleanWorkDirs(this@MainActivity)
-                                StorageManager.stageNifti(this@MainActivity, uri)
-                            }
-                            refreshSeries(state, autoLoad = true)
-                            state.appendLog("NIfTI opened.")
-                        } catch (e: Exception) {
-                            state.appendLog("Open failed: ${e.message}")
-                            toast("Open failed: ${e.message}")
-                        } finally {
-                            state.busy.value = false
-                        }
-                    }
+                    openIncomingIntent(uri)
                 }
             }
 
@@ -322,7 +308,11 @@ class MainActivity : ComponentActivity() {
         state.roiStats.value = null
         state.showingSample.value = false
         state.bValues.value = parseBvals(file)
-        state.webViewRef.value?.loadVolume(file.name, state.colormap.value)
+        state.pendingVolume.value = file.name
+        if (state.viewerReady.value) {
+            state.webViewRef.value?.loadVolume(file.name, state.colormap.value)
+            state.pendingVolume.value = null
+        }
         state.appendLog("Loading ${file.name}")
     }
 
@@ -389,15 +379,34 @@ class MainActivity : ComponentActivity() {
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
+    private fun openIncomingIntent(uri: Uri) {
+        state.busy.value = true
+        state.appendLog("Opening ${uri.lastPathSegment ?: uri.toString()}...")
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    StorageManager.cleanWorkDirs(this@MainActivity)
+                    StorageManager.stageNifti(this@MainActivity, uri)
+                }
+                refreshSeries(state, autoLoad = true)
+                state.appendLog("NIfTI opened.")
+            } catch (e: Exception) {
+                state.appendLog("Open failed: ${e.message}")
+                toast("Open failed: ${e.message}")
+            } finally {
+                state.busy.value = false
+            }
+        }
+    }
+
     private fun handleIncomingIntent(intent: Intent): Uri? {
         val action = intent.action
         val data = intent.data
         if ((action == Intent.ACTION_VIEW || action == Intent.ACTION_SEND) && data != null) {
-            val path = data.lastPathSegment ?: ""
-            if (path.endsWith(".nii", ignoreCase = true) || path.endsWith(".nii.gz", ignoreCase = true)) {
+            val name = data.lastPathSegment ?: queryDisplayName(data) ?: ""
+            if (name.endsWith(".nii", ignoreCase = true) || name.endsWith(".nii.gz", ignoreCase = true)) {
                 return data
             }
-            // Fall back to checking the MIME type when the extension is missing
             val type = intent.type
             if (type != null && (type == "application/octet-stream" || type == "application/gzip" || type == "application/x-nifti")) {
                 return data
@@ -406,11 +415,25 @@ class MainActivity : ComponentActivity() {
         return null
     }
 
+    private fun queryDisplayName(uri: Uri): String? {
+        return try {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) c.getString(idx) else null
+                } else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (handleIncomingIntent(intent) != null) {
-            recreate()
+        val uri = handleIncomingIntent(intent)
+        if (uri != null) {
+            openIncomingIntent(uri)
         }
     }
 }

@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.zip.ZipInputStream
 
 object StorageManager {
@@ -82,9 +83,25 @@ object StorageManager {
         val name = sanitizeName(queryName(context, uri) ?: "volume.nii.gz")
         val safe = normalizeNiftiName(name)
         val dest = File(outDir, safe)
-        context.contentResolver.openInputStream(uri)?.use { input ->
+        val input = try {
+            when (uri.scheme) {
+                "content" -> context.contentResolver.openInputStream(uri)
+                    ?: error("Cannot open NIfTI file from content URI")
+                "file" -> {
+                    val f = File(uri.path)
+                    if (!f.exists() || !f.canRead()) {
+                        error("Cannot read file: ${f.absolutePath}. Use a file manager that shares content:// URIs, or move the file to internal app storage.")
+                    }
+                    f.inputStream()
+                }
+                else -> error("Unsupported URI scheme: ${uri.scheme}")
+            }
+        } catch (e: Exception) {
+            throw IOException("Failed to open NIfTI file: ${e.message}", e)
+        }
+        input.use { input ->
             FileOutputStream(dest).use { output -> input.copyTo(output) }
-        } ?: error("Cannot open NIfTI file")
+        }
         return dest
     }
 

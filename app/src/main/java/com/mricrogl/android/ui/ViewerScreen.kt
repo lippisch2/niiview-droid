@@ -54,6 +54,8 @@ class ViewerState {
     val showingSample = mutableStateOf(false)
 
     val webViewRef = mutableStateOf<ViewerWebView?>(null)
+    val pendingVolume = mutableStateOf<String?>(null)
+    val viewerReady = mutableStateOf(false)
     val drawerOpen = mutableStateOf(true)
     val volumeFrames = mutableIntStateOf(1)
     val currentFrame = mutableIntStateOf(0)
@@ -181,7 +183,16 @@ fun ViewerWebViewHost(state: ViewerState, onLog: (String) -> Unit) {
                     override fun onVoxelInfo(json: String) {
                         post { state.voxelInfo.value = formatVoxel(json) }
                     }
-                    override fun onViewerReady() { post { onLog("Viewer ready.") } }
+                    override fun onViewerReady() {
+                        post {
+                            onLog("Viewer ready.")
+                            state.viewerReady.value = true
+                            state.pendingVolume.value?.let { name ->
+                                state.webViewRef.value?.loadVolume(name, state.colormap.value)
+                                state.pendingVolume.value = null
+                            }
+                        }
+                    }
                     override fun onLoadError(message: String) { post { onLog("Viewer error: $message") } }
                     override fun onVolumeInfo(json: String) {
                         post {
