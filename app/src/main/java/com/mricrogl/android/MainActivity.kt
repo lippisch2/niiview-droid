@@ -380,8 +380,13 @@ class MainActivity : ComponentActivity() {
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
     private fun openIncomingIntent(uri: Uri) {
+        val name = uri.lastPathSegment ?: queryDisplayName(uri) ?: ""
+        if (name.endsWith(".zip", ignoreCase = true)) {
+            importZip(uri, state)
+            return
+        }
         state.busy.value = true
-        state.appendLog("Opening ${uri.lastPathSegment ?: uri.toString()}...")
+        state.appendLog("Opening $name...")
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -404,11 +409,18 @@ class MainActivity : ComponentActivity() {
         val data = intent.data
         if ((action == Intent.ACTION_VIEW || action == Intent.ACTION_SEND) && data != null) {
             val name = data.lastPathSegment ?: queryDisplayName(data) ?: ""
-            if (name.endsWith(".nii", ignoreCase = true) || name.endsWith(".nii.gz", ignoreCase = true)) {
+            if (name.endsWith(".nii", ignoreCase = true) ||
+                name.endsWith(".nii.gz", ignoreCase = true) ||
+                name.endsWith(".zip", ignoreCase = true)
+            ) {
                 return data
             }
             val type = intent.type
-            if (type != null && (type == "application/octet-stream" || type == "application/gzip" || type == "application/x-nifti")) {
+            if (type != null && (type == "application/octet-stream" ||
+                type == "application/gzip" ||
+                type == "application/x-nifti" ||
+                type == "application/zip"
+            )) {
                 return data
             }
         }
