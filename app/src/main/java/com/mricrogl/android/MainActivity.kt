@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb())
         )
         val state = ViewerState()
+        val incomingNifti = handleIncomingIntent(intent)
         setContent {
             val ctx = LocalContext.current
             val scope = rememberCoroutineScope()
@@ -58,6 +59,28 @@ class MainActivity : ComponentActivity() {
             }
             val openNiftiFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
                 if (uri != null) importNiftiFolder(uri, state)
+            }
+
+            LaunchedEffect(incomingNifti) {
+                incomingNifti?.let { uri ->
+                    state.busy.value = true
+                    state.appendLog("Opening ${uri.lastPathSegment ?: uri.toString()}...")
+                    lifecycleScope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                StorageManager.cleanWorkDirs(this@MainActivity)
+                                StorageManager.stageNifti(this@MainActivity, uri)
+                            }
+                            refreshSeries(state, autoLoad = true)
+                            state.appendLog("NIfTI opened.")
+                        } catch (e: Exception) {
+                            state.appendLog("Open failed: ${e.message}")
+                            toast("Open failed: ${e.message}")
+                        } finally {
+                            state.busy.value = false
+                        }
+                    }
+                }
             }
 
             ViewerScreen(
@@ -365,4 +388,29 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+
+    private fun handleIncomingIntent(intent: Intent): Uri? {
+        val action = intent.action
+        val data = intent.data
+        if ((action == Intent.ACTION_VIEW || action == Intent.ACTION_SEND) && data != null) {
+            val path = data.lastPathSegment ?: ""
+            if (path.endsWith(".nii", ignoreCase = true) || path.endsWith(".nii.gz", ignoreCase = true)) {
+                return data
+            }
+            // Fall back to checking the MIME type when the extension is missing
+            val type = intent.type
+            if (type != null && (type == "application/octet-stream" || type == "application/gzip" || type == "application/x-nifti")) {
+                return data
+            }
+        }
+        return null
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (handleIncomingIntent(intent) != null) {
+            recreate()
+        }
+    }
 }
