@@ -308,11 +308,8 @@ class MainActivity : ComponentActivity() {
         state.roiStats.value = null
         state.showingSample.value = false
         state.bValues.value = parseBvals(file)
+        state.webViewRef.value?.loadVolume(file.name, state.colormap.value)
         state.pendingVolume.value = file.name
-        if (state.viewerReady.value) {
-            state.webViewRef.value?.loadVolume(file.name, state.colormap.value)
-            state.pendingVolume.value = null
-        }
         state.appendLog("Loading ${file.name}")
     }
 
