@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="app/src/main/res/drawable-nodpi/niiview_logo.jpg" width="140" alt="NiiView Droid logo">
+  <img src="app/src/main/res/drawable-nodpi/ic_launcher_foreground.png" width="140" alt="NiiView Droid logo">
 </p>
 
 <h1 align="center">NiiView Droid</h1>
