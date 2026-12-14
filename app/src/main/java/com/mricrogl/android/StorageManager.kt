@@ -22,6 +22,32 @@ object StorageManager {
         niiOutDir(context).mkdirs()
     }
 
+    fun cacheSize(context: Context): Long {
+        var total = 0L
+        for (dir in listOf(dcmInDir(context), niiOutDir(context))) {
+            if (dir.isDirectory) {
+                dir.listFiles()?.forEach { f -> total += f.length() }
+            }
+        }
+        // volBrain upload folder (lives in filesDir, not cacheDir)
+        val vbDir = VolBrainSessionStore.root(context)
+        if (vbDir.isDirectory) {
+            vbDir.listFiles()?.forEach { sessionDir ->
+                if (sessionDir.isDirectory) {
+                    sessionDir.listFiles()?.forEach { f -> total += f.length() }
+                }
+            }
+        }
+        return total
+    }
+
+    fun clearCache(context: Context) {
+        dcmInDir(context).deleteRecursively()
+        niiOutDir(context).deleteRecursively()
+        niiOutDir(context).mkdirs()
+        VolBrainSessionStore.cleanup(context, 0) // delete all prepared uploads immediately
+    }
+
     fun stageDocumentTree(context: Context, treeUri: Uri): File {
         val inDir = dcmInDir(context)
         inDir.deleteRecursively()

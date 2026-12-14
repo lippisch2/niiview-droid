@@ -17,19 +17,23 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import com.mricrogl.android.R
+import com.mricrogl.android.StorageManager
+import com.mricrogl.android.formatBytes
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ControlDrawer(state: ViewerState) {
     val wv = state.webViewRef.value
-    var wlMin by remember { mutableFloatStateOf(0f) }
-    var wlMax by remember { mutableFloatStateOf(255f) }
-    var clipDepth by remember { mutableFloatStateOf(0.0f) }
-    var clipAz by remember { mutableFloatStateOf(180f) }
-    var clipEl by remember { mutableFloatStateOf(40f) }
     var aboutOpen by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    var cacheSize by remember { mutableStateOf(0L) }
+
+    LaunchedEffect(state.series.value) {
+        cacheSize = StorageManager.cacheSize(ctx)
+    }
 
     Surface(
         color = Color(0xE6111111),
@@ -48,23 +52,23 @@ fun ControlDrawer(state: ViewerState) {
                         wv?.setSliceType(k)
                     }, label = { Text(label, fontSize = 11.sp) })
                 }
-                AssistChip(onClick = { wv?.resetView(); wlMin = 0f; wlMax = 255f; clipDepth = 0f; clipAz = 180f; clipEl = 40f; state.sliceType.value = "mpr" }, label = { Text("Reset", fontSize = 11.sp) })
+                AssistChip(onClick = { wv?.resetView(); state.wlMin.value = 0f; state.wlMax.value = 255f; state.clipDepth.value = 0f; state.clipAz.value = 180f; state.clipEl.value = 40f; state.sliceType.value = "mpr" }, label = { Text("Reset", fontSize = 11.sp) })
             }
 
             Text("Window / Level", color = Color(0xFF90CAF9), fontSize = 12.sp)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                WLPreset("Auto", null, null, wlMin, wlMax) { a, b -> if (a!=null&&b!=null){ wlMin=a; wlMax=b; wv?.setWindowLevel(a.toDouble(), b.toDouble()) } else { wv?.resetView() } }
-                WLPreset("CT Brain", 0f, 80f, wlMin, wlMax) { a,b -> wlMin=a!!; wlMax=b!!; wv?.setWindowLevel(a.toDouble(), b.toDouble()) }
-                WLPreset("CT Lung", -1350f, 150f, wlMin, wlMax) { a,b -> wlMin=a!!; wlMax=b!!; wv?.setWindowLevel(a.toDouble(), b.toDouble()) }
-                WLPreset("CT Bone", -600f, 1400f, wlMin, wlMax) { a,b -> wlMin=a!!; wlMax=b!!; wv?.setWindowLevel(a.toDouble(), b.toDouble()) }
-                WLPreset("CT Soft", -160f, 240f, wlMin, wlMax) { a,b -> wlMin=a!!; wlMax=b!!; wv?.setWindowLevel(a.toDouble(), b.toDouble()) }
+                WLPreset("Auto", null, null, state.wlMin.value, state.wlMax.value) { a, b -> if (a!=null&&b!=null){ state.wlMin.value = a; state.wlMax.value = b; wv?.setWindowLevel(a.toDouble(), b.toDouble()) } else { wv?.resetView() } }
+                WLPreset("CT Brain", 0f, 80f, state.wlMin.value, state.wlMax.value) { a,b -> state.wlMin.value = a!!; state.wlMax.value = b!!; wv?.setWindowLevel(a.toDouble(), b.toDouble()) }
+                WLPreset("CT Lung", -1350f, 150f, state.wlMin.value, state.wlMax.value) { a,b -> state.wlMin.value = a!!; state.wlMax.value = b!!; wv?.setWindowLevel(a.toDouble(), b.toDouble()) }
+                WLPreset("CT Bone", -600f, 1400f, state.wlMin.value, state.wlMax.value) { a,b -> state.wlMin.value = a!!; state.wlMax.value = b!!; wv?.setWindowLevel(a.toDouble(), b.toDouble()) }
+                WLPreset("CT Soft", -160f, 240f, state.wlMin.value, state.wlMax.value) { a,b -> state.wlMin.value = a!!; state.wlMax.value = b!!; wv?.setWindowLevel(a.toDouble(), b.toDouble()) }
             }
-            Text("Min: ${wlMin.roundToInt()}  Max: ${wlMax.roundToInt()}", color = Color(0xFFB0BEC5), fontSize = 12.sp)
+            Text("Min: ${state.wlMin.value.roundToInt()}  Max: ${state.wlMax.value.roundToInt()}", color = Color(0xFFB0BEC5), fontSize = 12.sp)
             RangeSlider(
-                value = wlMin..wlMax,
-                onValueChange = { wlMin = it.start; wlMax = it.endInclusive },
+                value = state.wlMin.value..state.wlMax.value,
+                onValueChange = { state.wlMin.value = it.start; state.wlMax.value = it.endInclusive },
                 valueRange = -2000f..4000f,
-                onValueChangeFinished = { wv?.setWindowLevel(wlMin.toDouble(), wlMax.toDouble()) }
+                onValueChangeFinished = { wv?.setWindowLevel(state.wlMin.value.toDouble(), state.wlMax.value.toDouble()) }
             )
 
             Text("Colormap", color = Color(0xFF90CAF9), fontSize = 12.sp)
@@ -79,9 +83,9 @@ fun ControlDrawer(state: ViewerState) {
 
             val clipEnabled = state.sliceType.value == "3d"
             Text("3D Clip Plane", color = if (clipEnabled) Color(0xFF90CAF9) else Color(0xFF607D8B), fontSize = 13.sp)
-            ClipSlider("Depth", clipDepth, 0f, 1f, clipEnabled) { clipDepth = it; wv?.setClipPlane(clipAz.toDouble(), clipEl.toDouble(), clipDepth.toDouble()) }
-            ClipSlider("Azimuth", clipAz, 0f, 360f, clipEnabled) { clipAz = it; wv?.setClipPlane(clipAz.toDouble(), clipEl.toDouble(), clipDepth.toDouble()) }
-            ClipSlider("Elevation", clipEl, 0f, 180f, clipEnabled) { clipEl = it; wv?.setClipPlane(clipAz.toDouble(), clipEl.toDouble(), clipDepth.toDouble()) }
+            ClipSlider("Depth", state.clipDepth.value, 0f, 1f, clipEnabled) { state.clipDepth.value = it; wv?.setClipPlane(state.clipAz.value.toDouble(), state.clipEl.value.toDouble(), state.clipDepth.value.toDouble()) }
+            ClipSlider("Azimuth", state.clipAz.value, 0f, 360f, clipEnabled) { state.clipAz.value = it; wv?.setClipPlane(state.clipAz.value.toDouble(), state.clipEl.value.toDouble(), state.clipDepth.value.toDouble()) }
+            ClipSlider("Elevation", state.clipEl.value, 0f, 180f, clipEnabled) { state.clipEl.value = it; wv?.setClipPlane(state.clipAz.value.toDouble(), state.clipEl.value.toDouble(), state.clipDepth.value.toDouble()) }
 
             if (state.logLines.isNotEmpty()) {
                 Text("Log", color = Color(0xFF90CAF9), fontSize = 13.sp)
@@ -92,6 +96,15 @@ fun ControlDrawer(state: ViewerState) {
             }
 
             Divider()
+
+            Text("Cache", color = Color(0xFF90CAF9), fontSize = 12.sp)
+            Text("Imported/converted: ${formatBytes(cacheSize)}", color = Color(0xFFB0BEC5), fontSize = 11.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilledTonalButton(onClick = {
+                    StorageManager.clearCache(ctx)
+                    cacheSize = StorageManager.cacheSize(ctx)
+                }) { Text("Clear cache", fontSize = 11.sp) }
+            }
 
             AssistChip(onClick = { aboutOpen = true }, label = { Text("About", fontSize = 11.sp) })
         }

@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.IntOffset
@@ -53,6 +54,13 @@ class ViewerState {
     val roiStats = mutableStateOf<RoiStats?>(null)
     val showingSample = mutableStateOf(false)
 
+    // Persistent window/level and 3D clip state
+    val wlMin = mutableFloatStateOf(0f)
+    val wlMax = mutableFloatStateOf(255f)
+    val clipDepth = mutableFloatStateOf(0f)
+    val clipAz = mutableFloatStateOf(180f)
+    val clipEl = mutableFloatStateOf(40f)
+
     val webViewRef = mutableStateOf<ViewerWebView?>(null)
     val pendingVolume = mutableStateOf<String?>(null)
     val viewerReady = mutableStateOf(false)
@@ -66,6 +74,34 @@ class ViewerState {
         if (clean.isEmpty()) return
         logLines.add(clean)
         while (logLines.size > 300) logLines.removeAt(0)
+    }
+
+    fun loadPreferences(context: android.content.Context) {
+        val prefs = context.getSharedPreferences("viewer_state", android.content.Context.MODE_PRIVATE)
+        colormap.value = prefs.getString("colormap", "gray") ?: "gray"
+        sliceType.value = prefs.getString("sliceType", "mpr") ?: "mpr"
+        crosshairVisible.value = prefs.getBoolean("crosshairVisible", true)
+        sliceFraction.value = prefs.getFloat("sliceFraction", 0.5f)
+        wlMin.value = prefs.getFloat("wlMin", 0f)
+        wlMax.value = prefs.getFloat("wlMax", 255f)
+        clipDepth.value = prefs.getFloat("clipDepth", 0f)
+        clipAz.value = prefs.getFloat("clipAz", 180f)
+        clipEl.value = prefs.getFloat("clipEl", 40f)
+    }
+
+    fun savePreferences(context: android.content.Context) {
+        val prefs = context.getSharedPreferences("viewer_state", android.content.Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("colormap", colormap.value)
+            .putString("sliceType", sliceType.value)
+            .putBoolean("crosshairVisible", crosshairVisible.value)
+            .putFloat("sliceFraction", sliceFraction.value)
+            .putFloat("wlMin", wlMin.value)
+            .putFloat("wlMax", wlMax.value)
+            .putFloat("clipDepth", clipDepth.value)
+            .putFloat("clipAz", clipAz.value)
+            .putFloat("clipEl", clipEl.value)
+            .apply()
     }
 }
 
@@ -103,6 +139,15 @@ fun ViewerScreen(
         onSurface = Color(0xFFE0E0E0), onBackground = Color(0xFFE0E0E0)
     )
     MaterialTheme(colorScheme = darkColors) {
+        val ctx = LocalContext.current
+        LaunchedEffect(
+            state.colormap.value, state.sliceType.value, state.crosshairVisible.value,
+            state.sliceFraction.value, state.wlMin.value, state.wlMax.value,
+            state.clipDepth.value, state.clipAz.value, state.clipEl.value
+        ) {
+            state.savePreferences(ctx)
+        }
+
         Scaffold(
             containerColor = Color.Black,
             contentWindowInsets = WindowInsets.systemBars

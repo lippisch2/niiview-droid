@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb())
         )
         state = ViewerState()
+        state.loadPreferences(this)
         val incomingNifti = handleIncomingIntent(intent)
         setContent {
             val ctx = LocalContext.current
